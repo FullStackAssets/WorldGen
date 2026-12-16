@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "worldline": "node scripts/run-worldline.mjs",
     "validate:new-bedford": "node scripts/validate-new-bedford.mjs",
     "verify:trust": "vite-node --script scripts/verify-worldgen-trust.mjs"
   },

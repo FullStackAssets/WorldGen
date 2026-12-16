@@ -107,4 +107,14 @@ describe('Worldline core causal invariants', () => {
     expect(results.find((item) => item.invariantId === 'branch-key-identity')?.passed).toBe(false);
     expect(results.find((item) => item.invariantId === 'branch-parent-reference')?.passed).toBe(false);
   });
+
+  it('rejects a simulated transition that introduces an observed label', () => {
+    const before = canonicalState();
+    const after = canonicalState();
+    after.branches.root.snapshots.push({
+      id: 's', worldId: 'w1', branchId: 'root', year: 2026, metrics: { energy: 1 }, eventIds: [], commitment: 'relabel', epistemicClass: 'OBSERVED',
+    });
+    const results = runCoreInvariants({ before, after, mechanism: mechanism(), proposal: proposal() });
+    expect(results.find((item) => item.invariantId === 'epistemic-ceiling')?.passed).toBe(false);
+  });
 });

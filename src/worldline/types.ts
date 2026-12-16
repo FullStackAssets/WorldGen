@@ -58,6 +58,8 @@ export interface WorldSnapshot {
   metrics: Record<string, number>;
   eventIds: string[];
   commitment: string;
+  /** Class of these numbers. Absent snapshots inherit the active world class at display time. */
+  epistemicClass?: EpistemicClass;
 }
 
 export interface BranchRecord {

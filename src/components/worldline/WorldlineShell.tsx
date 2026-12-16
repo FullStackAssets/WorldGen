@@ -5,6 +5,10 @@ import { createIntervention, type InterventionInput } from '../../worldline/inte
 import type { ProviderStatus } from '../../worldline/providers';
 import { deleteRemoteProject, listRemoteProjects, syncRemoteProject } from '../../worldline/remoteStudio';
 import { createBranchThroughKernel } from '../../worldline/causal/builtinMechanisms';
+import { createFounderLedger, createMemoryDirectory } from '../../worldline/kernel/fileLedger';
+import { mergeAdmittedScenario } from '../../worldline/scenario/merge';
+import { getScenarioPackage } from '../../worldline/scenario/packages';
+import { runScenarioPackage } from '../../worldline/scenario/run';
 import { selectBranch, selectWorld, selectYear } from '../../worldline/state';
 import { createWorldProject, type WorldProject } from '../../worldline/studioProjects';
 import { createStudioProjectStore } from '../../worldline/studioStorage';
@@ -98,6 +102,8 @@ export function WorldlineShell({
   const [saved, setSaved] = useState(false);
   const [selectedExperimentId, setSelectedExperimentId] = useState<string | null>(null);
   const [studioNotice, setStudioNotice] = useState<string | null>(null);
+  const scenarioLedger = useRef(createFounderLedger(createMemoryDirectory()));
+  const scenarioRuns = useRef(new Map<string, ReturnType<typeof runScenarioPackage>>());
 
   const refreshProjects = async () => {
     let local: WorldProject[] = [];
@@ -305,6 +311,18 @@ export function WorldlineShell({
     setStudioNotice(`Experiment committed from ${baseline.year} baseline. Scenario result is not a calibrated forecast.`);
   };
 
+  const placeScenario = (packageId: string) => {
+    const cached = scenarioRuns.current.get(packageId);
+    const run = cached ?? runScenarioPackage(getScenarioPackage(packageId), scenarioLedger.current);
+    scenarioRuns.current.set(packageId, run);
+    applyStateChange(mergeAdmittedScenario(state, run));
+    setSurface('COMPARE');
+    const wording = run.forks[0]?.claim ?? 'exploratory projection';
+    setStudioNotice(run.forks.length > 0
+      ? `Admitted ${run.forks.length} ${wording} branches for ${run.packageId}.`
+      : `Placed ${run.packageId} as a conjecture. No intervention was admitted.`);
+  };
+
   const createFutureBranch = () => {
     void createBranchThroughKernel(state, {
       label: `Future ${branchCount}`,
@@ -367,6 +385,7 @@ export function WorldlineShell({
             onSelectBranch={(branchId) => applyStateChange(selectBranch(state, branchId))}
             onAddIntervention={addIntervention}
             onRunExperiment={runStudioExperiment}
+            onPlaceScenario={placeScenario}
           />}
           {surface === 'COMPARE' && <ComparePanel state={state} experiments={project.experiments} selectedExperimentId={selectedExperimentId} onSelectExperiment={setSelectedExperimentId} />}
           {surface === 'DATA' && <DataPanel state={state} />}

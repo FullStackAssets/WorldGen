@@ -1,0 +1,20 @@
+.wl-scenario-lab {
+  margin-top: 18px;
+}
+
+.wl-scenario-card {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.wl-scenario-card h3 {
+  margin: 0 0 6px;
+}
+
+.wl-scenario-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}

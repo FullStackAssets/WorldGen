@@ -70,4 +70,41 @@ describe('Worldline transition admission', () => {
     expect(receipt.core.decision).toBe('ACCEPTED');
     expect(receipt.acceptedRevisionId).not.toBeNull();
   });
+
+  it('admits two sibling forks from the same genesis revision and leaves the parent head in place', () => {
+    const state = stateFixture();
+    const store = createRevisionStore();
+    const genesis = createGenesisRevision({ worldId: 'w1', branchId: 'root', simulationTime: 2026, state, epistemicClass: 'GENERATED', kernelVersion: '1.0.0' });
+    store.putRevision(genesis.revision, state);
+    const fork = (id: string, branchId: string) => {
+      const branch = {
+        id: branchId, label: branchId, parentId: 'root', forkYear: 2030, seed: 1, events: [],
+        snapshots: [{ id: `${branchId}-2030`, worldId: 'w1', branchId, year: 2030, metrics: { energy: 11 }, eventIds: [], commitment: branchId, epistemicClass: 'SIMULATED' as const }],
+      };
+      const base: Omit<TransitionMechanismArtifact, 'mechanismHash'> = {
+        schema: 'worldline-transition-mechanism-v1', mechanismId: id, producerId: 'producer:author', sourceType: 'HUMAN_AUTHORED', executorKind: 'TRANSITION_IR_V1',
+        stateSchema: 'worldline-canonical-state-v1', inputSchema: 'input-v1',
+        readSet: ['/branches/root/snapshots/0/metrics/energy'], writeSet: [`/branches/${branchId}`],
+        epistemicCeiling: 'SIMULATED', deterministicSeedPolicy: 'FORBIDDEN', invariantSuiteIds: ['core'], riskClass: 'LOW', executionPolicy: 'AUTO_LOW_RISK',
+        promotionStatus: 'APPROVED_EXECUTABLE', approvalReceiptId: 'approval:mechanism',
+        ir: { version: '1', operations: [
+          { op: 'ASSERT', path: '/branches/root/snapshots/0/metrics/energy', equals: 10 },
+          { op: 'SET', path: `/branches/${branchId}`, value: branch },
+        ] },
+      };
+      return { ...base, mechanismHash: computeMechanismHash(base) };
+    };
+    const first = fork('m:fork-a', 'fork-a');
+    const second = fork('m:fork-b', 'fork-b');
+    const admittedA = admitTransition(deps(store), { mechanism: first, proposal: proposal(genesis.revision.revisionId, first.mechanismId), simulationTime: 2030, targetBranchId: 'fork-a' });
+    const admittedB = admitTransition(deps(store), { mechanism: second, proposal: proposal(genesis.revision.revisionId, second.mechanismId), simulationTime: 2030, targetBranchId: 'fork-b' });
+    expect(admittedA.core.decision).toBe('ACCEPTED');
+    expect(admittedB.core.decision).toBe('ACCEPTED');
+    expect(store.getBranchHead('w1', 'root')?.revisionId).toBe(genesis.revision.revisionId);
+    expect(store.getRevision(admittedA.acceptedRevisionId!)?.state.branches.root.snapshots[0].metrics.energy).toBe(10);
+    expect(store.getRevision(admittedB.acceptedRevisionId!)?.state.branches['fork-b'].snapshots[0].metrics.energy).toBe(11);
+    const repeated = admitTransition(deps(store), { mechanism: first, proposal: proposal(genesis.revision.revisionId, first.mechanismId), simulationTime: 2030, targetBranchId: 'fork-a' });
+    expect(repeated.core.decision).toBe('REJECTED');
+    expect(repeated.acceptedRevisionId).toBeNull();
+  });
 });

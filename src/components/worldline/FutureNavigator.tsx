@@ -5,6 +5,7 @@ import type { WorldlineState } from '../../worldline/types';
 import { ExperimentHistory } from './ExperimentHistory';
 import { FutureLandscape } from './FutureLandscape';
 import { InterventionComposer } from './InterventionComposer';
+import { ScenarioLab } from './ScenarioLab';
 
 export function FutureNavigator({
   state,
@@ -14,6 +15,7 @@ export function FutureNavigator({
   onSelectBranch,
   onAddIntervention = () => undefined,
   onRunExperiment = () => undefined,
+  onPlaceScenario = () => undefined,
 }: {
   state: WorldlineState;
   interventions?: Intervention[];
@@ -22,6 +24,7 @@ export function FutureNavigator({
   onSelectBranch: (branchId: string) => void;
   onAddIntervention?: (input: InterventionInput) => void;
   onRunExperiment?: () => void;
+  onPlaceScenario?: (packageId: string) => void;
 }) {
   const simulationAttached = state.activeWorld.id === 'worldgen-prime';
   const branches = Object.values(state.branches);
@@ -40,6 +43,7 @@ export function FutureNavigator({
         <div className="wl-panel-kicker">FUTURES</div>
         <h2>Simulation model not attached</h2>
         <p className="wl-help">{state.activeWorld.name} can be explored as {state.activeWorld.epistemicClass.toLowerCase()} world state, but Worldline Studio does not attach WorldGen branch metrics to this world. Scenario execution is disabled here rather than presenting unrelated synthetic metrics as a city or planetary forecast.</p>
+        <ScenarioLab onPlace={onPlaceScenario} onSelectBranch={onSelectBranch} />
       </section>
     );
   }
@@ -86,6 +90,7 @@ export function FutureNavigator({
         </div>
       )}
       <ExperimentHistory experiments={activeExperiments} />
+      <ScenarioLab onPlace={onPlaceScenario} onSelectBranch={onSelectBranch} />
     </section>
   );
 }
