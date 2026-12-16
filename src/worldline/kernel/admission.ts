@@ -2,6 +2,7 @@ import { canonicalizeToJson } from './canonicalize';
 import { hashCanonical } from './hash';
 import { allInvariantsPassed, runCoreInvariants } from './invariants';
 import { PRNG_V1 } from './prng';
+import { sealTransitionReceipt } from './receipts';
 import { computeRevisionId, type RevisionStore } from './revisionStore';
 import { assertIrWithinDeclaredSets, assertTransitionIrV1, computeMechanismHash } from './transitionIr';
 import type {
@@ -57,6 +58,8 @@ export interface AdmissionInput {
   proposal: TransitionProposal;
   simulationTime?: number;
   humanApprovalReference?: string | null;
+  /** When set to a different branch, admit a fork from this historical revision instead of extending its branch head. */
+  targetBranchId?: string | null;
 }
 
 type MutableJson = CanonicalJsonValue | CanonicalWorldState;
@@ -164,14 +167,11 @@ function gate(gates: GateResult[], name: string, passed: boolean, detail: string
 }
 
 function envelope(deps: AdmissionDependencies, core: TransitionReceiptCore, acceptedRevisionId: string | null, notes: string[]): TransitionReceiptEnvelope {
-  return {
-    schema: 'worldline-transition-receipt-v1',
-    core,
-    coreHash: hashCanonical(core),
+  return sealTransitionReceipt(core, {
     recordedAt: (deps.now ?? (() => new Date().toISOString()))(),
     notes,
     acceptedRevisionId,
-  };
+  });
 }
 
 function preliminaryCore(deps: AdmissionDependencies, input: AdmissionInput, gates: GateResult[], baseStateHash: `sha256:${string}` | null): TransitionReceiptCore {
@@ -217,9 +217,18 @@ export function admitTransition(deps: AdmissionDependencies, input: AdmissionInp
   if (!stored) return reject('base-revision', `Unknown base revision ${input.proposal.baseRevisionId}`);
   gate(gates, 'base-revision', true, 'Base revision exists.');
 
-  const head = deps.store.getBranchHead(stored.revision.worldId, stored.revision.branchId);
-  if (!head || head.revisionId !== stored.revision.revisionId) return reject('branch-head-freshness', 'Proposal base revision is not the current branch head.');
-  gate(gates, 'branch-head-freshness', true, 'Proposal targets the current branch head.');
+  const targetBranchId = input.targetBranchId?.trim() || stored.revision.branchId;
+  const forking = targetBranchId !== stored.revision.branchId;
+  if (forking) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,80}$/.test(targetBranchId)) return reject('branch-fork', 'Fork target branch id is not a stable token.');
+    const existingFork = deps.store.getBranchHead(stored.revision.worldId, targetBranchId);
+    if (existingFork) return reject('branch-fork', `Branch ${targetBranchId} already has a head.`);
+    gate(gates, 'branch-fork', true, `Forking ${stored.revision.branchId} at ${stored.revision.revisionId} onto ${targetBranchId}.`);
+  } else {
+    const head = deps.store.getBranchHead(stored.revision.worldId, stored.revision.branchId);
+    if (!head || head.revisionId !== stored.revision.revisionId) return reject('branch-head-freshness', 'Proposal base revision is not the current branch head.');
+    gate(gates, 'branch-head-freshness', true, 'Proposal targets the current branch head.');
+  }
 
   if (input.mechanism.promotionStatus !== 'APPROVED_EXECUTABLE' || !input.mechanism.approvalReceiptId) {
     return reject('mechanism-claim', 'Mechanism does not carry an approved-executable claim and approval receipt reference.');
@@ -309,6 +318,9 @@ export function admitTransition(deps: AdmissionDependencies, input: AdmissionInp
   if (!allInvariantsPassed(invariants)) return reject('invariants', 'One or more core causal invariants failed.');
   gate(gates, 'invariants', true, 'All required core causal invariants passed.');
 
+  if (forking && !candidate.branches[targetBranchId]) return reject('fork-materialized', `Fork did not materialize branch ${targetBranchId}.`);
+  if (forking) gate(gates, 'fork-materialized', true, `Branch ${targetBranchId} is present in the candidate state.`);
+
   const simulationTime = input.simulationTime ?? stored.revision.simulationTime;
   if (!Number.isFinite(simulationTime) || simulationTime < stored.revision.simulationTime) return reject('simulation-time', 'Simulation time must be finite and cannot move backward.');
   gate(gates, 'simulation-time', true, 'Simulation time is monotonic.');
@@ -353,28 +365,25 @@ export function admitTransition(deps: AdmissionDependencies, input: AdmissionInp
   gate(gates, 'promotion-policy', true, humanRequired ? 'Human-gated execution is verified and eligible for admission.' : 'Low-risk execution is eligible for automatic admission.');
 
   core.decision = 'ACCEPTED';
-  const coreHash = hashCanonical(core);
+  const sealed = sealTransitionReceipt(core, {
+    recordedAt: (deps.now ?? (() => new Date().toISOString()))(),
+    notes: ['Canonical revision admitted after deterministic validation and replay.'],
+    acceptedRevisionId: null,
+  });
   const revisionCore: Omit<CanonicalRevision, 'revisionId'> = {
     schema: 'worldline-canonical-revision-v1',
     parentRevisionId: stored.revision.revisionId,
     worldId: stored.revision.worldId,
-    branchId: stored.revision.branchId,
+    branchId: targetBranchId,
     sequence: stored.revision.sequence + 1,
     simulationTime,
     stateSchema: candidate.schema,
     stateHash: candidateHash,
-    transitionReceiptCoreHash: coreHash,
+    transitionReceiptCoreHash: sealed.coreHash,
     epistemicClass: input.mechanism.epistemicCeiling,
     kernelVersion: deps.kernelVersion,
   };
   const revision: CanonicalRevision = { ...revisionCore, revisionId: computeRevisionId(revisionCore) };
   deps.store.putRevision(revision, candidate);
-  return {
-    schema: 'worldline-transition-receipt-v1',
-    core,
-    coreHash,
-    recordedAt: (deps.now ?? (() => new Date().toISOString()))(),
-    notes: ['Canonical revision admitted after deterministic validation and replay.'],
-    acceptedRevisionId: revision.revisionId,
-  };
+  return { ...sealed, acceptedRevisionId: revision.revisionId };
 }

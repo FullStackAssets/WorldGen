@@ -1,7 +1,13 @@
+import { scenarioClaimForBranch, scenarioMetricLabel } from '../../worldline/scenario/packages';
 import type { ExperimentSession } from '../../worldline/experiments';
 import { buildFutureFamilies } from '../../worldline/futureFamilies';
 import { compareSnapshots } from '../../worldline/state';
-import type { SnapshotDifference, WorldlineState } from '../../worldline/types';
+import type { BranchRecord, SnapshotDifference, WorldlineState } from '../../worldline/types';
+import { MetricReadout } from './MetricReadout';
+
+function branchesForActiveWorld(state: WorldlineState): BranchRecord[] {
+  return Object.values(state.branches).filter((branch) => branch.snapshots.some((snapshot) => snapshot.worldId === state.activeWorld.id));
+}
 
 function compareMetricRecords(left: Record<string, number>, right: Record<string, number>): SnapshotDifference[] {
   const keys = Array.from(new Set([...Object.keys(left), ...Object.keys(right)])).sort();
@@ -23,10 +29,13 @@ export function ComparePanel({
   selectedExperimentId?: string | null;
   onSelectExperiment?: (experimentId: string | null) => void;
 }) {
-  const branches = Object.values(state.branches);
-  const left = branches[0]?.snapshots.at(-1);
-  const right = branches.find((branch) => branch.id === state.activeBranchId)?.snapshots.at(-1) ?? left;
+  const branches = branchesForActiveWorld(state);
+  const leftBranch = branches.find((branch) => branch.parentId === null) ?? branches[0];
+  const rightBranch = branches.find((branch) => branch.id === state.activeBranchId) ?? leftBranch;
+  const left = leftBranch?.snapshots.at(-1);
+  const right = rightBranch?.snapshots.at(-1) ?? left;
   const differences = left && right ? compareSnapshots(left, right) : [];
+  const scenarioClaim = scenarioClaimForBranch(rightBranch?.id ?? '') ?? scenarioClaimForBranch(leftBranch?.id ?? '');
   const relevantExperiments = experiments
     .filter((item) => item.worldId === state.activeWorld.id && item.branchId === state.activeBranchId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
@@ -43,13 +52,17 @@ export function ComparePanel({
     <section className="wl-panel glass-panel">
       <div className="wl-panel-kicker">COMPARE</div>
       <h2>Difference Lens</h2>
+      {scenarioClaim && <p className="wl-help">Branch figures are an {scenarioClaim}. They are authored assumptions, not a forecast and not a planning recommendation.</p>}
       <div className="wl-compare-grid">
         {differences.map((difference) => (
-          <div className="wl-metric" key={difference.metric}>
-            <span>{difference.metric}</span>
-            <strong>{difference.delta > 0 ? '+' : ''}{difference.delta.toLocaleString()}</strong>
-            <small>{difference.left.toLocaleString()} → {difference.right.toLocaleString()}</small>
-          </div>
+          <MetricReadout
+            key={difference.metric}
+            label={scenarioMetricLabel(difference.metric)}
+            value={`${difference.delta > 0 ? '+' : ''}${difference.delta.toLocaleString()}`}
+            epistemicClass={right?.epistemicClass ?? left?.epistemicClass}
+            fallbackClass={state.activeWorld.epistemicClass}
+            detail={`${difference.left.toLocaleString()} → ${difference.right.toLocaleString()}`}
+          />
         ))}
       </div>
       <p className="wl-help">Branch comparison is computed from committed snapshots. Visual emphasis does not alter underlying branch states.</p>

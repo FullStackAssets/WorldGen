@@ -1,23 +1,31 @@
+import { scenarioClaimForBranch, scenarioMetricLabel } from '../../worldline/scenario/packages';
 import type { WorldlineState } from '../../worldline/types';
 import { listEarthAdapters } from '../../worldline/earthAdapters';
 import { createProviderRegistry } from '../../worldline/providers';
+import { MetricReadout } from './MetricReadout';
 import { PlanetaryStatePanel } from './PlanetaryStatePanel';
 import { SourceInspector } from './SourceInspector';
 
 export function DataPanel({ state }: { state: WorldlineState }) {
-  const branch = state.branches[state.activeBranchId];
-  const snapshots = branch?.snapshots ?? [];
+  const snapshots = (state.branches[state.activeBranchId]?.snapshots ?? []).filter((snapshot) => snapshot.worldId === state.activeWorld.id);
   const nearest = [...snapshots].sort((a, b) => Math.abs(a.year - state.selectedYear) - Math.abs(b.year - state.selectedYear))[0];
-  const hasCommittedMetrics = state.activeWorld.id === 'worldgen-prime' && nearest?.worldId === 'worldgen-prime';
-
   return (
     <section className="wl-panel glass-panel">
       <div className="wl-panel-kicker">DATA</div>
       <h2>{state.activeWorld.name}</h2>
-      {hasCommittedMetrics ? (
+      {nearest ? (
         <div className="wl-compare-grid">
           {Object.entries(nearest.metrics).map(([key, value]) => (
-            <div className="wl-metric" key={key}><span>{key}</span><strong>{value.toLocaleString()}</strong><small>nearest committed WorldGen slice · {nearest.year}</small></div>
+            <MetricReadout
+              key={key}
+              label={scenarioMetricLabel(key)}
+              value={value.toLocaleString()}
+              epistemicClass={nearest.epistemicClass}
+              fallbackClass={state.activeWorld.epistemicClass}
+              detail={state.activeWorld.id === 'worldgen-prime'
+                ? `nearest committed WorldGen slice · ${nearest.year}`
+                : `${scenarioClaimForBranch(state.activeBranchId) ?? 'admitted scenario snapshot'} · ${nearest.year}`}
+            />
           ))}
         </div>
       ) : (
